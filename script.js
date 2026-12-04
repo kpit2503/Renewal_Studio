@@ -1,6 +1,5 @@
 // =========================================================================
-    // COLUMN DEFINITIONS (BLUE A-Q + ORANGE R-Y / R-AB)
-    // =========================================================================
+    // COLUMN DEFINITIONS (BLUE A-P + ORANGE Q-X)
     // =========================================================================
     // SHEET LAYOUT: headers drive the Studio table, the export and next year's import
     // =========================================================================
@@ -78,10 +77,14 @@
     // =========================================================================
     const CONFIG_STORAGE_KEY = 'rrs_admin_config_v1';
 
+    // PASTE YOUR APPS SCRIPT WEB APP URL BETWEEN THE QUOTES (it ends with /exec).
+    // Every browser and user will then use it. Note: anyone who can see this file can see the URL.
+    const SHARED_GSHEET_URL = 'https://script.google.com/macros/s/AKfycbwJgwZYhlqQNWVe7nNTpuWGb6EmiTRv0Kk6zn1EZw2arQdh_dwYm2pkjtucGIQ_MCVE/exec';
+
     function loadAdminConfig() {
       const defaults = {
         adminPassword: 'admin123',
-        gsheetUrl: '',
+        gsheetUrl: SHARED_GSHEET_URL,
         managers: [
           { name: 'Anchal', pin: '1234' },
           { name: 'Pooja', pin: '1234' }
@@ -94,7 +97,7 @@
         return {
           years: parsed.years || null,
           adminPassword: parsed.adminPassword || defaults.adminPassword,
-          gsheetUrl: typeof parsed.gsheetUrl === 'string' ? parsed.gsheetUrl : '',
+          gsheetUrl: (typeof parsed.gsheetUrl === 'string' && parsed.gsheetUrl.trim()) ? parsed.gsheetUrl.trim() : SHARED_GSHEET_URL,
           managers: Array.isArray(parsed.managers) && parsed.managers.length > 0 ? parsed.managers : defaults.managers
         };
       } catch {
@@ -123,9 +126,11 @@
       },
       controlPanelRows: [],
       controlPanelSheetName: '',
-      orangeMap: new Map(),
+      oldOrangeMap: new Map(),      // Orange data from uploaded Old Sheet tab(s)
+      renewalOrangeMap: new Map(),  // Orange data from uploaded Renewal 2026 tab(s)
+      orangeMap: new Map(),         // Combined lookup map (Old Sheet + Renewal 2026)
       orangeSheetsUsed: [],
-      refRows: [], // every row of the Reference file, duplicates included
+      refRows: [],
       renewalRows: [],
       oldRows: [],
       qHeaders: { renewal: '', old: '' }, // header text of column Q in each sheet
@@ -205,6 +210,7 @@
       oldStatusFilter: document.getElementById('oldStatusFilter'),
       oldSortOrder: document.getElementById('oldSortOrder'),
       chkFetchOld: document.getElementById('chkFetchOld'),
+      chkExcludeConverted: document.getElementById('chkExcludeConverted'),
       liveStatusDot: document.getElementById('liveStatusDot'),
       liveStatusText: document.getElementById('liveStatusText'),
       btnProcess: document.getElementById('btnProcess'),
@@ -519,7 +525,7 @@
     }
 
     // =========================================================================
-    // FILE 1: CONTROL PANEL PARSER
+    // FILE 1: CONTROL PANEL (USER DETAILS) PARSER
     // =========================================================================
     async function parseControlPanelFile(file) {
       setLoading(true, 'Reading Control Panel...', file.name);
@@ -617,33 +623,36 @@
     }
 
     // =========================================================================
-    // FILE 2: SALES RENEWAL REFERENCE PARSER (MULTI-TAB PRIORITY MERGE)
+    // FILE 2: SALES RENEWAL REFERENCE PARSER (OLD SHEET + RENEWAL 2026 ORANGE MAPS)
     // =========================================================================
+    function mergeIntoOrangeMap(targetMap, uid, entry) {
+      if (!targetMap.has(uid)) {
+        targetMap.set(uid, { ...entry });
+      } else {
+        const existing = targetMap.get(uid);
+        Object.keys(entry).forEach(k => {
+          const val = entry[k];
+          const isEmpty = existing[k] === '' || existing[k] === null || existing[k] === undefined;
+          if (isEmpty && val !== '' && val !== null && val !== undefined) {
+            existing[k] = val;
+          }
+        });
+      }
+    }
+
     async function parseReferenceFile(file) {
       setLoading(true, 'Indexing Reference Sheet...', file.name);
       try {
         const buffer = await file.arrayBuffer();
         const wb = XLSX.read(buffer, { type: 'array', cellDates: false });
 
-        // Priority order: Users 2026 Renewal first, then Old Renewal Sheet, then others
-        const prioritized = [...wb.SheetNames].sort((a, b) => {
-          const score = (name) => {
-            const low = name.toLowerCase();
-            if (low.includes(String((parseInt(el.targetYear.value, 10) || 2027) - 1)) && low.includes('renewal')) return 1;
-            if (low.includes('old')) return 2;
-            if (low.includes('message') || low.includes('evaluation')) return 99;
-            return 50;
-          };
-          return score(a) - score(b);
-        });
-
-        const map = new Map();
+        const prevYearStr = String((parseInt(el.targetYear.value, 10) || 2027) - 1);
+        const oldOrangeMap = new Map();
+        const renewalOrangeMap = new Map();
+        const combinedMap = new Map();
         const tabsUsed = [];
-        const refRows = [];
-        // History tabs are those named Old / Renewal; if none are, every tab with a User ID is used
-        const hasHistoryTabs = wb.SheetNames.some(n => /old|renewal/i.test(n));
 
-        for (const sname of prioritized) {
+        for (const sname of wb.SheetNames) {
           const low = sname.toLowerCase();
           if (low.includes('message') || low.includes('evaluation')) continue;
 
@@ -671,18 +680,13 @@
             return '';
           };
 
-          const isHistoryTab = !hasHistoryTabs || /old|renewal/i.test(sname);
-          // Year of a "Renewal YYYY" tab; Old tabs have none
-          const tabYear = /old/i.test(low) ? 0 : Number((sname.match(/20\d{2}/) || [0])[0]);
+          // Identify whether this tab is Old Sheet or Renewal 2026 (previous year)
+          const isOldTab = low.includes('old');
+          const isRenewalPrevTab = !isOldTab && (low.includes(prevYearStr) || low.includes('renewal'));
 
           for (let r = 1; r < raw.length; r++) {
             const row = raw[r];
             if (!row) continue;
-
-            if (isHistoryTab) {
-              const own = referenceRow(headerRow, row);
-              if (own) refRows.push({ ...own, _tabYear: tabYear });
-            }
 
             const uid = normId(getVal(row, ['User ID', 'UserID']));
             if (!uid) continue;
@@ -700,59 +704,46 @@
               renewalManager: String(getVal(row, ['Renewal Manager', 'Renewal Manager ']) || '').trim()
             };
 
-            if (!map.has(uid)) {
-              map.set(uid, entry);
+            if (isRenewalPrevTab) {
+              mergeIntoOrangeMap(renewalOrangeMap, uid, entry);
             } else {
-              // Merge only missing fields from lower-priority sheets (e.g., Old Renewal Sheet)
-              const existing = map.get(uid);
-              Object.keys(entry).forEach(k => {
-                const cur = existing[k];
-                const isEmpty = cur === '' || cur === null || cur === undefined;
-                if (isEmpty && entry[k] !== '' && entry[k] !== null && entry[k] !== undefined) {
-                  existing[k] = entry[k];
-                }
-              });
+              // Old Sheet tabs (and any generic non-renewal fallback tabs)
+              mergeIntoOrangeMap(oldOrangeMap, uid, entry);
             }
           }
         }
 
-        state.orangeMap = map;
-        state.refRows = refRows;
+        // Build combined summary count for badge display
+        oldOrangeMap.forEach((val, uid) => combinedMap.set(uid, { ...val }));
+        renewalOrangeMap.forEach((val, uid) => {
+          const base = combinedMap.get(uid) || {};
+          const merged = { ...base };
+          Object.keys(val).forEach(k => {
+            if (val[k] !== '' && val[k] !== null && val[k] !== undefined) merged[k] = val[k];
+          });
+          combinedMap.set(uid, merged);
+        });
+
+        state.oldOrangeMap = oldOrangeMap;
+        state.renewalOrangeMap = renewalOrangeMap;
+        state.orangeMap = combinedMap;
         state.orangeSheetsUsed = tabsUsed;
 
         el.file2Name.textContent = file.name;
         el.file2Tabs.textContent = tabsUsed.join(', ') || 'None';
-        el.file2Ids.textContent = map.size.toLocaleString();
+        el.file2Ids.textContent = combinedMap.size.toLocaleString();
         el.dropZone2.classList.add('hidden');
         el.loadedFile2.classList.remove('hidden');
         el.badgeFile2.textContent = 'Indexed';
         el.badgeFile2.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30';
 
-        showToast(`Read ${refRows.length.toLocaleString()} rows (${map.size.toLocaleString()} unique User IDs) from ${tabsUsed.length} tab(s).`, 'success');
+        showToast(`Indexed ${oldOrangeMap.size.toLocaleString()} Old Sheet IDs & ${renewalOrangeMap.size.toLocaleString()} Renewal ${prevYearStr} IDs from ${tabsUsed.length} tab(s).`, 'success');
       } catch (err) {
         console.error(err);
         showToast(`Failed to parse Reference file: ${err.message}`, 'error');
       } finally {
         setLoading(false);
       }
-    }
-
-    // One Reference row exactly as it stands in the sheet. Text that is not a date is kept as text.
-    function referenceRow(headers, row) {
-      const rec = {};
-      buildColumns(headers.map(String)).forEach((col, i) => {
-        if (col.key.startsWith('x:') || col.key === 'daysLeft' || rec[col.key]) return;
-        const value = row[i];
-        if (value === '' || value === null || value === undefined) return;
-        if (col.isDate) {
-          const looksLikeDate = typeof value === 'number'
-            || /^\s*(\d{1,4}[\/\-]\d{1,2}[\/\-]\d{1,4}|\d{1,2}[\- ][A-Za-z]{3,9}[\- ]\d{2,4})\s*$/.test(value);
-          rec[col.key] = (looksLikeDate && parseExcelDate(value)) || String(value);
-        } else {
-          rec[col.key] = col.isNumber ? normId(value) : String(value).trim();
-        }
-      });
-      return Object.values(rec).some(Boolean) ? rec : null;
     }
 
     // =========================================================================
@@ -776,40 +767,18 @@
           const oldStatus = el.oldStatusFilter.value;
           const oldSort = el.oldSortOrder.value;
           const fetchOrange = el.chkFetchOld.checked;
+          const excludeConverted = el.chkExcludeConverted ? el.chkExcludeConverted.checked : false;
 
           const renewalList = [];
           const oldList = [];
           let matchedOldCount = 0;
 
-          // Only rows whose License Expiry year is inside From–To. A blank date falls back to the Control Panel;
-          // if neither has one, the row is kept because its year cannot be known.
-          const cpYear = new Map(state.controlPanelRows.map(r => [r.userId, r.expiryYear]));
-          const inRange = r => {
-            const year = r.expiryDate instanceof Date
-              ? r.expiryDate.getUTCFullYear()
-              : Number((String(r.expiryDate || '').match(/20\d{2}/) || [])[0]) || cpYear.get(r.userId);
-            return !year || (year >= oldStart && year <= oldEnd);
-          };
-          const history = fetchOrange ? state.refRows.filter(r => r._tabYear < targetYear && inRange(r)) : [];
-          const historyIds = new Set(history.map(r => r.userId).filter(Boolean));
-          const cpById = new Map(state.controlPanelRows.map(r => [r.userId, r]));
           const blankRow = Object.fromEntries(OLD_ALL_COLUMNS.map(c => [c.key, c.isDate ? null : '']));
-
-          for (const ref of history) {
-            const row = { ...blankRow, ...ref };
-            // Only blank customer details are filled from the Control Panel
-            const cp = cpById.get(ref.userId);
-            if (cp) OLD_ALL_COLUMNS.filter(c => c.group === 'blue').forEach(c => { if (!row[c.key]) row[c.key] = cp[c.key] ?? row[c.key]; });
-            row.daysLeft = row.expiryDate instanceof Date ? computeDaysLeft(row.expiryDate) : '';
-            row._orangeMatched = true;
-            oldList.push(row);
-            matchedOldCount++;
-          }
 
           for (const cp of state.controlPanelRows) {
             if (!cp.expiryYear) continue;
 
-            // TAB 1: Renewal 2027 Sheet (Orange strictly blank!)
+            // TAB 1: Renewal 2027 Sheet (No change — Blue from User Details, Orange strictly blank)
             const matchesRenewalYear = cp.expiryYear === targetYear;
             const matchesRenewalStatus = renewalStatus === 'ALL'
               || cp.cpStatus.toLowerCase() === renewalStatus.toLowerCase();
@@ -829,17 +798,51 @@
               });
             }
 
-            // TAB 2: Old Sheet (2018–2026 + Auto-fetch Orange Data)
+            // TAB 2: Old Sheet (Strictly filtered from User Details 2018–2026)
+            // 1. All Blue data comes from User Details (cp)
+            // 2. Orange data fetched by matching Col A (User ID) from uploaded Old Sheet first
+            // 3. Then Orange data from uploaded Renewal 2026 sheet added/applied by matching Col A (User ID)
             const matchesOldYear = cp.expiryYear >= oldStart && cp.expiryYear <= oldEnd;
             const matchesOldStatus = oldStatus === 'ALL'
               || cp.cpStatus.toLowerCase() === oldStatus.toLowerCase();
 
-            if (matchesOldYear && matchesOldStatus && !historyIds.has(cp.userId)) {
+            if (matchesOldYear && matchesOldStatus) {
+              const orangeMerged = {};
+              let isMatched = false;
+
+              if (fetchOrange) {
+                const fromOldTab = state.oldOrangeMap.get(cp.userId);
+                const fromRenewal2026Tab = state.renewalOrangeMap.get(cp.userId);
+
+                if (fromOldTab) {
+                  isMatched = true;
+                  Object.keys(fromOldTab).forEach(k => {
+                    const v = fromOldTab[k];
+                    if (v !== '' && v !== null && v !== undefined) orangeMerged[k] = v;
+                  });
+                }
+                if (fromRenewal2026Tab) {
+                  isMatched = true;
+                  Object.keys(fromRenewal2026Tab).forEach(k => {
+                    const v = fromRenewal2026Tab[k];
+                    if (v !== '' && v !== null && v !== undefined) orangeMerged[k] = v;
+                  });
+                }
+              }
+
+              // Optional Exclude Converted toggle
+              if (excludeConverted && String(orangeMerged.renewedStatus || '').trim().toLowerCase() === 'converted') {
+                continue;
+              }
+
+              if (isMatched) matchedOldCount++;
+
               oldList.push({
                 ...blankRow,
-                ...cp,
-                daysLeft: computeDaysLeft(cp.expiryDate), // same as =TODAY() - License Expiry Date
-                _orangeMatched: false
+                ...cp,           // All Blue columns strictly from User Details
+                ...orangeMerged, // Orange columns from Old Sheet + Renewal 2026 matched on Col A User ID
+                daysLeft: computeDaysLeft(cp.expiryDate),
+                _orangeMatched: isMatched
               });
             }
           }
@@ -2071,37 +2074,37 @@
             };
             const qRaw = String(raw.__columnQ ?? '');
             return {
-            qValue: /^\d{4}-\d{2}-\d{2}/.test(qRaw) ? formatDisplayDate(qRaw) : qRaw,
-            userId: normId(pick('User ID')),
-            firmName: pick('User Name: (Firm Name)'),
-            tradeBusiness: pick('Trade / Business'),
-            contactPerson: pick('Contact Person'),
-            natureOfBusiness: pick('Nature of Business'),
-            dealerName: pick('Dealer Name'),
-            tradeType: pick('Trade Type / (Organizational Status)'),
-            mobile1: normId(pick('Mobile1')),
-            mobile2: normId(pick('Mobile2')),
-            email1: pick('Email 1'),
-            email2: pick('Email 2'),
-            city: pick('City'),
-            state: pick('State'),
-            issuedDate: parseExcelDate(pick('License Issued Date')),
-            lastActiveDate: parseExcelDate(pick('Last Active Date')),
-            licenseType: pick('License Type'),
-            expiryDate: parseExcelDate(pick('License Expiry Date')),
-            daysLeft: pick('Days Left'),
-            newExpiryDate: parseExcelDate(pick('New Expiry Date')),
-            lastFollowUp: parseExcelDate(pick('Last Follow up', 'Last Follow Up')),
-            nextFollow: parseExcelDate(pick('Next Follow', 'Next Follow up')),
-            renewedStatus: pick('Renewd Status', 'Renewed Status'),
-            bottleneck: pick('Bottleneck', 'Bottle neck'),
-            feedback: pick('Feedback'),
-            lastPaymentDetails: pick('Last Payment Details'),
-            orangeStatus: pick('STATUS'),
-            lastRenewalAmount: pick('Last Renewal amount'),
-            renewalManager: pick('Renewal Manager'),
-            _orangeMatched: true
-          };
+              qValue: /^\d{4}-\d{2}-\d{2}/.test(qRaw) ? formatDisplayDate(qRaw) : qRaw,
+              userId: normId(pick('User ID')),
+              firmName: pick('User Name: (Firm Name)'),
+              tradeBusiness: pick('Trade / Business'),
+              contactPerson: pick('Contact Person'),
+              natureOfBusiness: pick('Nature of Business'),
+              dealerName: pick('Dealer Name'),
+              tradeType: pick('Trade Type / (Organizational Status)'),
+              mobile1: normId(pick('Mobile1')),
+              mobile2: normId(pick('Mobile2')),
+              email1: pick('Email 1'),
+              email2: pick('Email 2'),
+              city: pick('City'),
+              state: pick('State'),
+              issuedDate: parseExcelDate(pick('License Issued Date')),
+              lastActiveDate: parseExcelDate(pick('Last Active Date')),
+              licenseType: pick('License Type'),
+              expiryDate: parseExcelDate(pick('License Expiry Date')),
+              daysLeft: pick('Days Left'),
+              newExpiryDate: parseExcelDate(pick('New Expiry Date')),
+              lastFollowUp: parseExcelDate(pick('Last Follow up', 'Last Follow Up')),
+              nextFollow: parseExcelDate(pick('Next Follow', 'Next Follow up')),
+              renewedStatus: pick('Renewd Status', 'Renewed Status'),
+              bottleneck: pick('Bottleneck', 'Bottle neck'),
+              feedback: pick('Feedback'),
+              lastPaymentDetails: pick('Last Payment Details'),
+              orangeStatus: pick('STATUS'),
+              lastRenewalAmount: pick('Last Renewal amount'),
+              renewalManager: pick('Renewal Manager'),
+              _orangeMatched: true
+            };
           }).filter(r => r.userId);
 
           state.qHeaders = { renewal: data.qHeaders?.renewal || '', old: data.qHeaders?.old || '' };
@@ -2183,10 +2186,17 @@
     el.btnChangeFile2.addEventListener('click', () => el.fileInput2.click());
 
     el.btnProcess.addEventListener('click', runReconciliation);
+    if (el.chkExcludeConverted) {
+      el.chkExcludeConverted.addEventListener('change', () => {
+        if (state.reconciled) runReconciliation();
+      });
+    }
     el.btnDownload.addEventListener('click', exportStyledExcel);
 
     el.btnReset.addEventListener('click', () => {
       state.controlPanelRows = [];
+      state.oldOrangeMap = new Map();
+      state.renewalOrangeMap = new Map();
       state.orangeMap = new Map();
       state.refRows = [];
       state.renewalRows = [];
@@ -2323,7 +2333,6 @@
         el.loginPinInput.value = '';
         applyRoleUI();
         showToast(`Welcome, ${mgrObj.name}! Opened your Renewal Working Portal.`, 'success');
-
       }
     });
 
@@ -2488,13 +2497,13 @@
     applyYearLabels();
 
     loadCache().then(() => {
-    syncManagersAcrossUI();
-    const sessionRestored = restoreSession();
-    applyRoleUI();
-    if (sessionRestored && state.working.isOpen) {
-      const active = el.workingSidebarNav.querySelector(`[data-nav-parent="${state.working.parent}"][data-nav-child="${state.working.child}"]`);
-      if (active) active.click();
-    }
+      syncManagersAcrossUI();
+      const sessionRestored = restoreSession();
+      applyRoleUI();
+      if (sessionRestored && state.working.isOpen) {
+        const active = el.workingSidebarNav.querySelector(`[data-nav-parent="${state.working.parent}"][data-nav-child="${state.working.child}"]`);
+        if (active) active.click();
+      }
     });
 
     // Keep every open tab on the latest settings, so an old tab cannot overwrite the saved API URL
