@@ -133,6 +133,8 @@
       refRows: [],
       renewalRows: [],
       oldRows: [],
+      studioRenewalRows: null,      // Isolated Studio export rows (protected from GSheet sync)
+      studioOldRows: null,
       qHeaders: { renewal: '', old: '' }, // header text of column Q in each sheet
       sheetYear: null, // year of the renewal tab currently loaded from Google Sheet
       reconciled: false,
@@ -858,6 +860,8 @@
 
           state.renewalRows = renewalList;
           state.oldRows = oldList;
+          state.studioRenewalRows = renewalList;
+          state.studioOldRows = oldList;
           state.reconciled = true;
           state.currentPage = 1;
 
@@ -898,7 +902,9 @@
     // STUDIO DATA TABLE RENDERING & PAGINATION
     // =========================================================================
     function getFilteredStudioRows() {
-      const source = state.activeTab === 'renewal' ? state.renewalRows : state.oldRows;
+      const source = state.activeTab === 'renewal'
+        ? (state.studioRenewalRows || state.renewalRows)
+        : (state.studioOldRows || state.oldRows);
       const q = state.searchQuery.trim().toLowerCase();
 
       return source.filter(row => {
@@ -1192,15 +1198,18 @@
         };
 
         const targetYear = parseInt(el.targetYear.value, 10) || 2027;
-        buildSheet(`Renewal ${targetYear} Sheet`, state.renewalRows, RENEWAL_ALL_COLUMNS, 'FFB8D4EF', 'FFFFC000', false);
-        buildSheet('Old Sheet', state.oldRows, OLD_ALL_COLUMNS, 'FFB8D4EF', 'FFFFC000', true);
+        const exportRenewal = state.studioRenewalRows || state.renewalRows;
+        const exportOld = state.studioOldRows || state.oldRows;
+
+        buildSheet(`Renewal ${targetYear} Sheet`, exportRenewal, RENEWAL_ALL_COLUMNS, 'FFB8D4EF', 'FFFFC000', false);
+        buildSheet('Old Sheet', exportOld, OLD_ALL_COLUMNS, 'FFB8D4EF', 'FFFFC000', true);
 
         const buf = await wb.xlsx.writeBuffer();
         const blob = new Blob([buf], {
           type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         });
         saveAs(blob, `Renewal_${targetYear}_Reconciled.xlsx`);
-        showToast(`Exported Renewal_${targetYear}_Reconciled.xlsx with 24 columns (A–X).`, 'success');
+        showToast(`Exported Renewal_${targetYear}_Reconciled.xlsx (Renewal: ${exportRenewal.length} | Old: ${exportOld.length})`, 'success');
       } catch (err) {
         console.error(err);
         showToast(`Excel export failed: ${err.message}`, 'error');
@@ -2201,6 +2210,8 @@
       state.refRows = [];
       state.renewalRows = [];
       state.oldRows = [];
+      state.studioRenewalRows = null;
+      state.studioOldRows = null;
       state.reconciled = false;
       state.searchQuery = '';
       state.currentPage = 1;
