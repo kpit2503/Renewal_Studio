@@ -78,14 +78,10 @@
     // =========================================================================
     const CONFIG_STORAGE_KEY = 'rrs_admin_config_v1';
 
-    // PASTE YOUR APPS SCRIPT WEB APP URL BETWEEN THE QUOTES (it ends with /exec).
-    // Every browser and user will then use it. Note: anyone who can see this file can see the URL.
-    const SHARED_GSHEET_URL = 'https://script.google.com/macros/s/AKfycbwJgwZYhlqQNWVe7nNTpuWGb6EmiTRv0Kk6zn1EZw2arQdh_dwYm2pkjtucGIQ_MCVE/exec';
-
     function loadAdminConfig() {
       const defaults = {
         adminPassword: 'admin123',
-        gsheetUrl: SHARED_GSHEET_URL,
+        gsheetUrl: '',
         managers: [
           { name: 'Anchal', pin: '1234' },
           { name: 'Pooja', pin: '1234' }
@@ -98,7 +94,7 @@
         return {
           years: parsed.years || null,
           adminPassword: parsed.adminPassword || defaults.adminPassword,
-          gsheetUrl: SHARED_GSHEET_URL || (typeof parsed.gsheetUrl === 'string' ? parsed.gsheetUrl : ''),
+          gsheetUrl: typeof parsed.gsheetUrl === 'string' ? parsed.gsheetUrl : '',
           managers: Array.isArray(parsed.managers) && parsed.managers.length > 0 ? parsed.managers : defaults.managers
         };
       } catch {
