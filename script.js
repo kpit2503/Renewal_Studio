@@ -125,6 +125,7 @@
       controlPanelSheetName: '',
       orangeMap: new Map(),
       orangeSheetsUsed: [],
+      refRows: [], // every row of the Reference file, duplicates included
       renewalRows: [],
       oldRows: [],
       qHeaders: { renewal: '', old: '' }, // header text of column Q in each sheet
@@ -638,6 +639,9 @@
 
         const map = new Map();
         const tabsUsed = [];
+        const refRows = [];
+        // History tabs are those named Old / Renewal; if none are, every tab with a User ID is used
+        const hasHistoryTabs = wb.SheetNames.some(n => /old|renewal/i.test(n));
 
         for (const sname of prioritized) {
           const low = sname.toLowerCase();
@@ -667,9 +671,19 @@
             return '';
           };
 
+          const isHistoryTab = !hasHistoryTabs || /old|renewal/i.test(sname);
+          // Year of a "Renewal YYYY" tab; Old tabs have none
+          const tabYear = /old/i.test(low) ? 0 : Number((sname.match(/20\d{2}/) || [0])[0]);
+
           for (let r = 1; r < raw.length; r++) {
             const row = raw[r];
             if (!row) continue;
+
+            if (isHistoryTab) {
+              const own = referenceRow(headerRow, row);
+              if (own) refRows.push({ ...own, _tabYear: tabYear });
+            }
+
             const uid = normId(getVal(row, ['User ID', 'UserID']));
             if (!uid) continue;
 
@@ -703,6 +717,7 @@
         }
 
         state.orangeMap = map;
+        state.refRows = refRows;
         state.orangeSheetsUsed = tabsUsed;
 
         el.file2Name.textContent = file.name;
@@ -713,13 +728,32 @@
         el.badgeFile2.textContent = 'Indexed';
         el.badgeFile2.className = 'px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 text-amber-300 border border-amber-500/30';
 
-        showToast(`Indexed ${map.size.toLocaleString()} unique User IDs from ${tabsUsed.length} tab(s).`, 'success');
+        showToast(`Read ${refRows.length.toLocaleString()} rows (${map.size.toLocaleString()} unique User IDs) from ${tabsUsed.length} tab(s).`, 'success');
       } catch (err) {
         console.error(err);
         showToast(`Failed to parse Reference file: ${err.message}`, 'error');
       } finally {
         setLoading(false);
       }
+    }
+
+    // One Reference row as it stands in the sheet, limited to the 24 standard headings.
+    // Text that is not a date is kept as text.
+    function referenceRow(headers, row) {
+      const rec = {};
+      buildColumns(headers.map(String)).forEach((col, i) => {
+        if (col.key.startsWith('x:') || col.key === 'daysLeft' || rec[col.key]) return;
+        const value = row[i];
+        if (value === '' || value === null || value === undefined) return;
+        if (col.isDate) {
+          const looksLikeDate = typeof value === 'number'
+            || /^\s*(\d{1,4}[\/\-]\d{1,2}[\/\-]\d{1,4}|\d{1,2}[\- ][A-Za-z]{3,9}[\- ]\d{2,4})\s*$/.test(value);
+          rec[col.key] = (looksLikeDate && parseExcelDate(value)) || String(value);
+        } else {
+          rec[col.key] = col.isNumber ? normId(value) : String(value).trim();
+        }
+      });
+      return Object.values(rec).some(Boolean) ? rec : null;
     }
 
     // =========================================================================
@@ -747,6 +781,31 @@
           const renewalList = [];
           const oldList = [];
           let matchedOldCount = 0;
+
+          // Only rows whose License Expiry year is inside From–To. A blank date falls back to the Control Panel;
+          // if neither has one, the row is kept because its year cannot be known.
+          const cpYear = new Map(state.controlPanelRows.map(r => [r.userId, r.expiryYear]));
+          const inRange = r => {
+            const year = r.expiryDate instanceof Date
+              ? r.expiryDate.getUTCFullYear()
+              : Number((String(r.expiryDate || '').match(/20\d{2}/) || [])[0]) || cpYear.get(r.userId);
+            return !year || (year >= oldStart && year <= oldEnd);
+          };
+          const history = fetchOrange ? state.refRows.filter(r => r._tabYear < targetYear && inRange(r)) : [];
+          const historyIds = new Set(history.map(r => r.userId).filter(Boolean));
+          const cpById = new Map(state.controlPanelRows.map(r => [r.userId, r]));
+          const blankRow = Object.fromEntries(OLD_ALL_COLUMNS.map(c => [c.key, c.isDate ? null : '']));
+
+          for (const ref of history) {
+            const row = { ...blankRow, ...ref };
+            // Only blank customer details are filled from the Control Panel
+            const cp = cpById.get(ref.userId);
+            if (cp) OLD_ALL_COLUMNS.filter(c => c.group === 'blue').forEach(c => { if (!row[c.key]) row[c.key] = cp[c.key] ?? row[c.key]; });
+            row.daysLeft = row.expiryDate instanceof Date ? computeDaysLeft(row.expiryDate) : '';
+            row._orangeMatched = true;
+            oldList.push(row);
+            matchedOldCount++;
+          }
 
           for (const cp of state.controlPanelRows) {
             if (!cp.expiryYear) continue;
@@ -776,32 +835,20 @@
             const matchesOldStatus = oldStatus === 'ALL'
               || cp.cpStatus.toLowerCase() === oldStatus.toLowerCase();
 
-            if (matchesOldYear && matchesOldStatus) {
-              const hit = fetchOrange ? state.orangeMap.get(cp.userId) : null;
-              if (hit) matchedOldCount++;
-
+            if (matchesOldYear && matchesOldStatus && !historyIds.has(cp.userId)) {
               oldList.push({
+                ...blankRow,
                 ...cp,
                 daysLeft: computeDaysLeft(cp.expiryDate), // same as =TODAY() - License Expiry Date
-                newExpiryDate: hit ? hit.newExpiryDate : null,
-                lastFollowUp: hit ? hit.lastFollowUp : null,
-                nextFollow: hit ? hit.nextFollow : null,
-                renewedStatus: hit ? hit.renewedStatus : '',
-                bottleneck: hit ? hit.bottleneck : '',
-                feedback: hit ? hit.feedback : '',
-                lastPaymentDetails: hit ? hit.lastPaymentDetails : '',
-                orangeStatus: hit ? hit.orangeStatus : '',
-                lastRenewalAmount: hit ? (hit.lastRenewalAmount ?? '') : '',
-                renewalManager: hit ? hit.renewalManager : '',
-                _orangeMatched: Boolean(hit)
+                _orangeMatched: false
               });
             }
           }
 
           // Sort both sheets by expiryDate
           const sortByExpiry = (order) => (a, b) => {
-            const ta = a.expiryDate ? a.expiryDate.getTime() : 0;
-            const tb = b.expiryDate ? b.expiryDate.getTime() : 0;
+            const ta = a.expiryDate instanceof Date ? a.expiryDate.getTime() : 0;
+            const tb = b.expiryDate instanceof Date ? b.expiryDate.getTime() : 0;
             return order === 'asc' ? ta - tb : tb - ta;
           };
           renewalList.sort(sortByExpiry(renewalSort));
@@ -1095,7 +1142,7 @@
             columns.forEach(c => {
               const val = r[c.key];
               if (c.isDate) {
-                rowObj[c.key] = val instanceof Date ? val : (parseExcelDate(val) || '');
+                rowObj[c.key] = val instanceof Date ? val : (typeof val === 'string' ? val : (parseExcelDate(val) || ''));
               } else {
                 rowObj[c.key] = val !== null && val !== undefined ? val : '';
                 if (c.isNumber && /^[1-9]\d{0,14}$/.test(String(rowObj[c.key]))) rowObj[c.key] = Number(rowObj[c.key]);
@@ -1104,7 +1151,7 @@
 
             const addedRow = ws.addRow(rowObj);
             // Old Sheet days column stays a live formula: =$Q$1-P2
-            if (liveDays && daysHeader?.label.startsWith('=') && expiryCol && r.expiryDate) {
+            if (liveDays && daysHeader?.label.startsWith('=') && expiryCol && r.expiryDate instanceof Date) {
               const cell = addedRow.getCell(daysCol);
               cell.value = { formula: `$${daysCol}$1-${expiryCol}${addedRow.number}` };
               cell.numFmt = '0';
@@ -2142,6 +2189,7 @@
     el.btnReset.addEventListener('click', () => {
       state.controlPanelRows = [];
       state.orangeMap = new Map();
+      state.refRows = [];
       state.renewalRows = [];
       state.oldRows = [];
       state.reconciled = false;
