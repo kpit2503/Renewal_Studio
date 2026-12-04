@@ -1,53 +1,72 @@
     // =========================================================================
     // COLUMN DEFINITIONS (BLUE A-Q + ORANGE R-Y / R-AB)
     // =========================================================================
-    const BLUE_COLUMNS = [
-      { key: 'userId', label: 'User ID', group: 'blue', width: 12, sticky: true, mono: true },
-      { key: 'firmName', label: 'User Name: (Firm Name)', group: 'blue', width: 28 },
-      { key: 'tradeBusiness', label: 'Trade / Business', group: 'blue', width: 24 },
-      { key: 'contactPerson', label: 'Contact Person', group: 'blue', width: 20 },
-      { key: 'natureOfBusiness', label: 'Nature of Business', group: 'blue', width: 20 },
-      { key: 'dealerName', label: 'Dealer Name', group: 'blue', width: 22 },
-      { key: 'tradeType', label: 'Trade Type / (Organizational Status)', group: 'blue', width: 24 },
-      { key: 'mobile1', label: 'Mobile1', group: 'blue', width: 15, mono: true },
-      { key: 'mobile2', label: 'Mobile2', group: 'blue', width: 15, mono: true },
-      { key: 'email1', label: 'Email 1', group: 'blue', width: 24 },
-      { key: 'email2', label: 'Email 2', group: 'blue', width: 24 },
-      { key: 'city', label: 'City', group: 'blue', width: 16 },
-      { key: 'state', label: 'State', group: 'blue', width: 18 },
-      { key: 'issuedDate', label: 'License Issued Date', group: 'blue', width: 16, isDate: true, mono: true },
-      { key: 'lastActiveDate', label: 'Last Active Date', group: 'blue', width: 16, isDate: true, mono: true },
-      { key: 'licenseType', label: 'License Type', group: 'blue', width: 24 },
-      { key: 'expiryDate', label: 'License Expiry Date', group: 'blue', width: 17, isDate: true, mono: true }
+    // =========================================================================
+    // SHEET LAYOUT: headers drive the Studio table, the export and next year's import
+    // =========================================================================
+    const FIELD_DEFS = [
+      { key: 'userId', names: ['User ID', 'UserID'], width: 12, sticky: true, mono: true, isNumber: true },
+      { key: 'firmName', names: ['User Name: (Firm Name)', 'Firm Name', 'User Name'], width: 28 },
+      { key: 'tradeBusiness', names: ['Trade / Business'], width: 24 },
+      { key: 'contactPerson', names: ['Contact Person'], width: 20 },
+      { key: 'natureOfBusiness', names: ['Nature of Business'], width: 20 },
+      { key: 'dealerName', names: ['Dealer Name'], width: 22 },
+      { key: 'tradeType', names: ['Trade Type / (Organizational Status)', 'Trade Type'], width: 24 },
+      { key: 'mobile1', names: ['Mobile1', 'Mobile 1'], width: 15, mono: true, isNumber: true },
+      { key: 'mobile2', names: ['Mobile2', 'Mobile 2'], width: 15, mono: true, isNumber: true },
+      { key: 'email1', names: ['Email 1'], width: 24 },
+      { key: 'email2', names: ['Email 2'], width: 24 },
+      { key: 'city', names: ['City'], width: 16 },
+      { key: 'state', names: ['State'], width: 18 },
+      { key: 'issuedDate', names: ['License Issued Date', 'Issued Date'], width: 16, isDate: true, mono: true },
+      { key: 'lastActiveDate', names: ['Last Active Date'], width: 16, isDate: true, mono: true },
+      { key: 'licenseType', names: ['License Type'], width: 24 },
+      { key: 'expiryDate', names: ['License Expiry Date', 'Expiry Date'], width: 17, isDate: true, mono: true },
+      { key: 'daysLeft', names: ['=TODAY()', 'Days Left'], width: 13, mono: true },
+      { key: 'newExpiryDate', names: ['New Expiry Date'], width: 16, isDate: true, mono: true },
+      { key: 'lastFollowUp', names: ['Last Follow up'], width: 15, isDate: true, mono: true },
+      { key: 'nextFollow', names: ['Next Follow', 'Next Follow up'], width: 15, isDate: true, mono: true },
+      { key: 'renewedStatus', names: ['Renewd Status', 'Renewed Status'], width: 18, isStatus: true },
+      { key: 'bottleneck', names: ['Bottleneck', 'Bottle neck'], width: 22 },
+      { key: 'feedback', names: ['Feedback'], width: 42, isFeedback: true },
+      { key: 'lastPaymentDetails', names: ['Last Payment Details'], width: 26 },
+      { key: 'orangeStatus', names: ['STATUS'], width: 14 },
+      { key: 'lastRenewalAmount', names: ['Last Renewal amount'], width: 18, mono: true },
+      { key: 'renewalManager', names: ['Renewal Manager'], width: 18 }
     ];
 
-    const RENEWAL_ORANGE_COLUMNS = [
-      { key: 'daysLeft', label: 'Days Left', group: 'orange', width: 12, mono: true },
-      { key: 'newExpiryDate', label: 'New Expiry Date', group: 'orange', width: 16, isDate: true, mono: true },
-      { key: 'lastFollowUp', label: 'Last Follow up', group: 'orange', width: 15, isDate: true, mono: true },
-      { key: 'nextFollow', label: 'Next Follow', group: 'orange', width: 15, isDate: true, mono: true },
-      { key: 'renewedStatus', label: 'Renewd Status', group: 'orange', width: 18, isStatus: true },
-      { key: 'bottleneck', label: 'Bottleneck', group: 'orange', width: 22 },
-      { key: 'feedback', label: 'Feedback', group: 'orange', width: 42, isFeedback: true },
-      { key: 'renewalManager', label: 'Renewal Manager', group: 'orange', width: 18 }
+    const DEFAULT_HEADERS = [
+      'User ID', 'User Name: (Firm Name)', 'Trade / Business', 'Contact Person', 'Nature of Business',
+      'Dealer Name', 'Trade Type / (Organizational Status)', 'Mobile1', 'Mobile2', 'Email 1', 'Email 2',
+      'City', 'State', 'License Issued Date', 'Last Active Date', 'License Expiry Date', '=TODAY()',
+      'New Expiry Date', 'Last Follow up', 'Next Follow', 'Renewd Status', 'Bottleneck', 'Feedback',
+      'Renewal Manager'
     ];
 
-    const OLD_ORANGE_COLUMNS = [
-      { key: 'daysLeft', label: 'Days Left', group: 'orange', width: 12, mono: true },
-      { key: 'newExpiryDate', label: 'New Expiry Date', group: 'orange', width: 16, isDate: true, mono: true },
-      { key: 'lastFollowUp', label: 'Last Follow up', group: 'orange', width: 15, isDate: true, mono: true },
-      { key: 'nextFollow', label: 'Next Follow', group: 'orange', width: 15, isDate: true, mono: true },
-      { key: 'renewedStatus', label: 'Renewd Status', group: 'orange', width: 18, isStatus: true },
-      { key: 'bottleneck', label: 'Bottleneck', group: 'orange', width: 22 },
-      { key: 'feedback', label: 'Feedback', group: 'orange', width: 42, isFeedback: true },
-      { key: 'lastPaymentDetails', label: 'Last Payment Details', group: 'orange', width: 26 },
-      { key: 'orangeStatus', label: 'STATUS', group: 'orange', width: 14 },
-      { key: 'lastRenewalAmount', label: 'Last Renewal amount', group: 'orange', width: 18, mono: true },
-      { key: 'renewalManager', label: 'Renewal Manager', group: 'orange', width: 18 }
-    ];
+    // Today's date as shown in the sheet's column Q heading, e.g. 4-Dec-26
+    const todayHeader = () => {
+      const [dd, mmm, yyyy] = formatDisplayDate(new Date()).split('-');
+      return `${Number(dd)}-${mmm}-${yyyy.slice(2)}`;
+    };
 
-    const RENEWAL_ALL_COLUMNS = [...BLUE_COLUMNS, ...RENEWAL_ORANGE_COLUMNS];
-    const OLD_ALL_COLUMNS = [...BLUE_COLUMNS, ...OLD_ORANGE_COLUMNS];
+    const headerKey = h => String(h || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+
+    function buildColumns(headers) {
+      const defs = headers.map(label => FIELD_DEFS.find(f => f.names.some(n => headerKey(n) === headerKey(label))));
+      // Follow-up (orange) columns start at the days column, or else at New Expiry Date
+      let split = defs.findIndex(f => f && (f.key === 'daysLeft' || f.key === 'newExpiryDate'));
+      if (split < 0) split = headers.length;
+      return headers.map((label, i) => ({
+        width: 18,
+        ...defs[i],
+        key: defs[i] ? defs[i].key : `x:${headerKey(label)}`,
+        label,
+        group: i < split ? 'blue' : 'orange'
+      }));
+    }
+
+    const RENEWAL_ALL_COLUMNS = buildColumns(DEFAULT_HEADERS);
+    const OLD_ALL_COLUMNS = buildColumns(DEFAULT_HEADERS);
 
     const FOCUS_KEYS = new Set([
       'userId', 'firmName', 'mobile1', 'city', 'expiryDate',
@@ -610,7 +629,7 @@
           const score = (name) => {
             const low = name.toLowerCase();
             if (low.includes(String((parseInt(el.targetYear.value, 10) || 2027) - 1)) && low.includes('renewal')) return 1;
-            if (low.includes('old') && low.includes('renewal')) return 2;
+            if (low.includes('old')) return 2;
             if (low.includes('message') || low.includes('evaluation')) return 99;
             return 50;
           };
@@ -654,13 +673,7 @@
             const uid = normId(getVal(row, ['User ID', 'UserID']));
             if (!uid) continue;
 
-            // Column R (index 17) is often a date header representing Days Left
-            const daysLeftRaw = colIdx[normHeader('Days Left')] !== undefined
-              ? row[colIdx[normHeader('Days Left')]]
-              : (row.length > 17 ? row[17] : '');
-
             const entry = {
-              daysLeft: daysLeftRaw !== '' && daysLeftRaw !== null && daysLeftRaw !== undefined ? daysLeftRaw : '',
               newExpiryDate: parseExcelDate(getVal(row, ['New Expiry Date'])),
               lastFollowUp: parseExcelDate(getVal(row, ['Last Follow up', 'Last Follow Up'])),
               nextFollow: parseExcelDate(getVal(row, ['Next Follow', 'Next Follow up'])),
@@ -767,13 +780,9 @@
               const hit = fetchOrange ? state.orangeMap.get(cp.userId) : null;
               if (hit) matchedOldCount++;
 
-              const daysLeftVal = hit && hit.daysLeft !== ''
-                ? hit.daysLeft
-                : computeDaysLeft(cp.expiryDate);
-
               oldList.push({
                 ...cp,
-                daysLeft: daysLeftVal,
+                daysLeft: computeDaysLeft(cp.expiryDate), // same as =TODAY() - License Expiry Date
                 newExpiryDate: hit ? hit.newExpiryDate : null,
                 lastFollowUp: hit ? hit.lastFollowUp : null,
                 nextFollow: hit ? hit.nextFollow : null,
@@ -883,7 +892,7 @@
         const isBlue = col.group === 'blue';
         const bg = isBlue ? 'bg-[#112038] text-sky-200 border-b-2 border-sky-500/40' : 'bg-[#2a1f0d] text-amber-200 border-b-2 border-amber-500/40';
         const sticky = col.sticky ? 'sticky-col' : '';
-        return `<th class="px-3.5 py-3 font-semibold whitespace-nowrap ${bg} ${sticky}">${escapeHtml(col.label)}</th>`;
+        return `<th class="px-3.5 py-3 font-semibold whitespace-nowrap ${bg} ${sticky}">${escapeHtml(col.key === 'daysLeft' && col.label.startsWith('=') ? todayHeader() : col.label)}</th>`;
       }).join('')}</tr>`;
 
       const filtered = getFilteredStudioRows();
@@ -1028,7 +1037,7 @@
           }
         };
 
-        const buildSheet = (sheetName, rows, columns, blueHex, orangeHex) => {
+        const buildSheet = (sheetName, rows, columns, blueHex, orangeHex, liveDays) => {
           const ws = wb.addWorksheet(sheetName, {
             views: [{ state: 'frozen', ySplit: 1 }]
           });
@@ -1038,6 +1047,21 @@
             key: c.key,
             width: c.width || 16
           }));
+
+          columns.forEach((c, i) => {
+            if (!c.label.startsWith('=')) return;
+            const cell = ws.getRow(1).getCell(i + 1);
+            // Live formula, with today's date stored so every viewer shows it at once
+            cell.value = { formula: c.label.slice(1), result: parseExcelDate(new Date()) };
+            cell.numFmt = 'd-mmm-yy';
+          });
+          const letter = key => {
+            const i = columns.findIndex(c => c.key === key);
+            return i < 0 ? '' : ws.getColumn(i + 1).letter;
+          };
+          const daysCol = letter('daysLeft');
+          const expiryCol = letter('expiryDate');
+          const daysHeader = columns.find(c => c.key === 'daysLeft');
 
           // Style Header Row
           const hdrRow = ws.getRow(1);
@@ -1074,10 +1098,17 @@
                 rowObj[c.key] = val instanceof Date ? val : (parseExcelDate(val) || '');
               } else {
                 rowObj[c.key] = val !== null && val !== undefined ? val : '';
+                if (c.isNumber && /^[1-9]\d{0,14}$/.test(String(rowObj[c.key]))) rowObj[c.key] = Number(rowObj[c.key]);
               }
             });
 
             const addedRow = ws.addRow(rowObj);
+            // Old Sheet days column stays a live formula: =$Q$1-P2
+            if (liveDays && daysHeader?.label.startsWith('=') && expiryCol && r.expiryDate) {
+              const cell = addedRow.getCell(daysCol);
+              cell.value = { formula: `$${daysCol}$1-${expiryCol}${addedRow.number}` };
+              cell.numFmt = '0';
+            }
             addedRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
               const colDef = columns[colNumber - 1];
               cell.font = { name: 'Calibri', size: 10 };
@@ -1089,6 +1120,13 @@
               } else {
                 cell.alignment = { vertical: 'top', horizontal: 'left' };
               }
+            });
+
+            ['newExpiryDate', 'lastFollowUp', 'nextFollow'].forEach(k => {
+              if (!letter(k)) return;
+              const cell = addedRow.getCell(letter(k));
+              cell.numFmt = 'dd-mmm-yyyy';
+              cell.dataValidation = { type: 'date', operator: 'greaterThan', allowBlank: true, formulae: [new Date(Date.UTC(1900, 0, 1))] };
             });
 
             // Apply Dropdown Validations
@@ -1105,15 +1143,15 @@
         };
 
         const targetYear = parseInt(el.targetYear.value, 10) || 2027;
-        buildSheet(`Renewal ${targetYear} Sheet`, state.renewalRows, RENEWAL_ALL_COLUMNS, 'FFC6D9F0', 'FFFFC000');
-        buildSheet('Old Sheet', state.oldRows, OLD_ALL_COLUMNS, 'FFC9DAF8', 'FFFFD966');
+        buildSheet(`Renewal ${targetYear} Sheet`, state.renewalRows, RENEWAL_ALL_COLUMNS, 'FFB8D4EF', 'FFFFC000', false);
+        buildSheet('Old Sheet', state.oldRows, OLD_ALL_COLUMNS, 'FFB8D4EF', 'FFFFC000', true);
 
         const buf = await wb.xlsx.writeBuffer();
         const blob = new Blob([buf], {
           type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
         });
         saveAs(blob, `Renewal_${targetYear}_Reconciled.xlsx`);
-        showToast(`Exported Renewal_${targetYear}_Reconciled.xlsx with dropdown validations!`, 'success');
+        showToast(`Exported Renewal_${targetYear}_Reconciled.xlsx with 24 columns (A–X).`, 'success');
       } catch (err) {
         console.error(err);
         showToast(`Excel export failed: ${err.message}`, 'error');
@@ -1696,7 +1734,10 @@
       el.editQValue.value = record.qValue || '';
       el.editQValue.disabled = !qHeader;
 
-      if (sheetType === 'old') {
+      const hasPaymentCols = [record.lastPaymentDetails, record.orangeStatus, record.lastRenewalAmount].some(Boolean)
+        || OLD_ALL_COLUMNS.some(c => c.key === 'lastPaymentDetails');
+      el.editLastPayment.value = el.editOrangeStatus.value = el.editLastAmount.value = '';
+      if (sheetType === 'old' && hasPaymentCols) {
         el.editOldExtraFields.classList.remove('hidden');
         el.editOldExtraFields.classList.add('grid');
         el.editLastPayment.value = record.lastPaymentDetails || '';
@@ -1741,7 +1782,7 @@
       rec.renewalManager = el.editRenewalManager.value;
       rec.feedback = el.editFeedback.value.trim();
 
-      if (sheetType === 'old') {
+      if (sheetType === 'old' && !el.editOldExtraFields.classList.contains('hidden')) {
         rec.lastPaymentDetails = el.editLastPayment.value.trim();
         rec.orangeStatus = el.editOrangeStatus.value.trim();
         rec.lastRenewalAmount = el.editLastAmount.value.trim();
@@ -1776,9 +1817,11 @@
             'Renewal Manager': rec.renewalManager
           };
           if (sheetType === 'old') {
-            updates['Last Payment Details'] = rec.lastPaymentDetails;
-            updates['STATUS'] = rec.orangeStatus;
-            updates['Last Renewal amount'] = rec.lastRenewalAmount;
+            // Sent only when changed, so sheets without these columns give no warning
+            [['Last Payment Details', 'lastPaymentDetails'], ['STATUS', 'orangeStatus'], ['Last Renewal amount', 'lastRenewalAmount']]
+              .forEach(([header, key]) => {
+                if (String(rec[key] ?? '') !== String(before[key] ?? '')) updates[header] = rec[key];
+              });
           }
 
           const payload = { sheetName, userId: rec.userId, updates };
